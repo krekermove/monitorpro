@@ -1,0 +1,93 @@
+"""Проверка логики без настоящего Telegram: бот и вебхук подменены заглушками."""
+import asyncio
+import os
+from datetime import date
+
+os.environ.update(BOT_TOKEN="1:x", CHAT_ID="100", API_TOKEN="secret",
+                  MACRODROID_WEBHOOK_URL="http://example.invalid/hook")
+
+import main  # noqa: E402
+from screen_parser import parse_screen  # noqa: E402
+from store import BOOKING, GONE, SlotStore  # noqa: E402
+from test_parser import SAMPLE, TODAY  # noqa: E402
+
+
+class FakeMsg:
+    def __init__(self, mid):
+        self.message_id = mid
+
+
+class FakeBot:
+    def __init__(self):
+        self.sent, self.edited, self.deleted = [], [], []
+
+    async def send_message(self, chat_id, text, reply_markup=None):
+        self.sent.append(text)
+        return FakeMsg(len(self.sent))
+
+    async def edit_message_text(self, chat_id, message_id, text, reply_markup=None):
+        self.edited.append((message_id, text, reply_markup))
+
+    async def delete_message(self, chat_id, message_id):
+        self.deleted.append(message_id)
+
+
+def setup(tmp_path):
+    main.store = SlotStore(tmp_path / "state.json")
+    main.bot = FakeBot()
+    main.today = lambda: TODAY
+
+
+def test_new_repeat_gone(tmp_path):
+    setup(tmp_path)
+    screen = parse_screen(SAMPLE, TODAY)
+
+    asyncio.run(main.process_screen(screen))
+    assert len(main.bot.sent) == 1
+    assert "Красного Текстильщика" in main.bot.sent[0]
+
+    # тот же экран — ничего нового
+    asyncio.run(main.process_screen(screen))
+    assert len(main.bot.sent) == 1
+
+    # слот пропал — сообщение зачёркнуто, кнопки нет
+    empty = parse_screen("[]: ср9[$2]: Выбрано дарксторов: 2[$3]: Не нашли подходящие", TODAY)
+    asyncio.run(main.process_screen(empty))
+    mid, text, kb = main.bot.edited[-1]
+    assert mid == 1 and "больше недоступен" in text and kb is None
+    assert main.store.active() == []
+
+    # слот появился снова — новое сообщение
+    asyncio.run(main.process_screen(screen))
+    assert len(main.bot.sent) == 2
+
+
+def test_other_date_untouched(tmp_path):
+    setup(tmp_path)
+    asyncio.run(main.process_screen(parse_screen(SAMPLE, TODAY)))
+    other = parse_screen("[]: чт10[$2]: Выбрано дарксторов: 2", TODAY)
+    asyncio.run(main.process_screen(other))
+    assert main.bot.edited == []
+    assert len(main.store.active()) == 1
+
+
+def test_booking_then_gone(tmp_path):
+    setup(tmp_path)
+    asyncio.run(main.process_screen(parse_screen(SAMPLE, TODAY)))
+    rec = main.store.active()[0]
+    rec.status = BOOKING
+    empty = parse_screen("[]: ср9[$2]: Выбрано дарксторов: 2", TODAY)
+    asyncio.run(main.process_screen(empty))
+    assert "похоже, запись прошла" in main.bot.edited[-1][1]
+    assert rec.status == GONE
+
+
+def test_state_persists(tmp_path):
+    setup(tmp_path)
+    asyncio.run(main.process_screen(parse_screen(SAMPLE, TODAY)))
+    main.store.save()
+    again = SlotStore(tmp_path / "state.json")
+    new, gone = again.apply_screen(parse_screen(SAMPLE, TODAY))
+    assert new == [] and gone == []
+    again.prune(date(2026, 12, 10))
+    assert again.active() == []
