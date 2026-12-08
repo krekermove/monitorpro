@@ -82,6 +82,42 @@ def test_booking_then_gone(tmp_path):
     assert rec.status == GONE
 
 
+class FakeResp:
+    status = 200
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *a):
+        return False
+
+
+class FakeHttp:
+    def __init__(self):
+        self.calls = []
+
+    def get(self, url, params=None, timeout=None):
+        self.calls.append((url, params))
+        return FakeResp()
+
+
+def test_webhook_key(tmp_path, monkeypatch):
+    setup(tmp_path)
+    asyncio.run(main.process_screen(parse_screen(SAMPLE, TODAY)))
+    rec = main.store.active()[0]
+    main.http = FakeHttp()
+
+    monkeypatch.setattr(main, "MACRODROID_WEBHOOK_KEY", "")
+    assert asyncio.run(main.trigger_macro(rec)) is None
+    assert "key" not in main.http.calls[-1][1]
+
+    monkeypatch.setattr(main, "MACRODROID_WEBHOOK_KEY", "s3cret")
+    asyncio.run(main.trigger_macro(rec))
+    params = main.http.calls[-1][1]
+    assert params["key"] == "s3cret"
+    assert params["time"] == "09:00 - 11:00" and params["slot_id"] == rec.id
+
+
 def test_state_persists(tmp_path):
     setup(tmp_path)
     asyncio.run(main.process_screen(parse_screen(SAMPLE, TODAY)))

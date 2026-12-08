@@ -37,6 +37,8 @@ CHAT_ID = int(os.environ["CHAT_ID"])
 API_TOKEN = os.environ["API_TOKEN"]                     # секрет для запросов от макроса
 # Необязательно: без него бот присылает слоты, но кнопка «Записаться» ничего не отправляет
 MACRODROID_WEBHOOK_URL = os.getenv("MACRODROID_WEBHOOK_URL", "").strip()
+# Секрет, который передаётся в вебхук параметром key — макрос сверяет его перед записью
+MACRODROID_WEBHOOK_KEY = os.getenv("MACRODROID_WEBHOOK_KEY", "").strip()
 HOST = os.getenv("HOST", "0.0.0.0")
 PORT = int(os.getenv("PORT", "8080"))
 TZ = ZoneInfo(os.getenv("TZ_NAME", "Europe/Moscow"))
@@ -186,6 +188,8 @@ async def trigger_macro(rec: SlotRecord) -> str | None:
         "end": rec.end,
         "time": rec.time_text or f"{rec.start} - {rec.end}",
     }
+    if MACRODROID_WEBHOOK_KEY:
+        params["key"] = MACRODROID_WEBHOOK_KEY
     try:
         async with http.get(MACRODROID_WEBHOOK_URL, params=params,
                             timeout=aiohttp.ClientTimeout(total=8)) as resp:
