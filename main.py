@@ -39,6 +39,18 @@ API_TOKEN = os.environ["API_TOKEN"]                     # секрет для з
 MACRODROID_WEBHOOK_URL = os.getenv("MACRODROID_WEBHOOK_URL", "").strip()
 # Секрет, который передаётся в вебхук параметром key — макрос сверяет его перед записью
 MACRODROID_WEBHOOK_KEY = os.getenv("MACRODROID_WEBHOOK_KEY", "").strip()
+
+
+def _int_env(name: str) -> int | None:
+    value = os.getenv(name, "").strip()
+    return int(value) if value else None
+
+
+# Координаты полоски дат на экране телефона (в пикселях), чтобы сервер сам считал,
+# куда нажать: x = DAY_X0 + day_index * DAY_STEP, y = DAY_Y.
+DAY_X0 = _int_env("DAY_X0")      # центр первого дня в полоске
+DAY_STEP = _int_env("DAY_STEP")  # расстояние между центрами соседних дней
+DAY_Y = _int_env("DAY_Y")        # высота полоски
 HOST = os.getenv("HOST", "0.0.0.0")
 PORT = int(os.getenv("PORT", "8080"))
 TZ = ZoneInfo(os.getenv("TZ_NAME", "Europe/Moscow"))
@@ -56,6 +68,7 @@ MONTHS = ["января", "февраля", "марта", "апреля", "ма�
 store = SlotStore(STATE_FILE)
 queue: asyncio.Queue[Screen] = asyncio.Queue()
 router = Router()
+last_screen: Screen | None = None   # нужен, чтобы знать точный текст дней в полоске дат
 bot: Bot
 http: aiohttp.ClientSession
 
@@ -188,6 +201,17 @@ async def trigger_macro(rec: SlotRecord) -> str | None:
         "end": rec.end,
         "time": rec.time_text or f"{rec.start} - {rec.end}",
     }
+    # Текст дня в полоске дат ровно как на последнем экране ("чт100/12" или "ср9"),
+    # чтобы макрос мог нажать на него через «Нажатие по тексту».
+    found = last_screen.find_day(d) if last_screen else None
+    if found:
+        params["day_text"], idx = found[0], found[1]
+        params["day_index"] = str(idx)
+        if DAY_X0 is not None and DAY_STEP is not None and DAY_Y is not None:
+            params["day_x"] = str(DAY_X0 + idx * DAY_STEP)
+            params["day_y"] = str(DAY_Y)
+    else:
+        params["day_text"] = f"{rec.weekday}{rec.day}"
     if MACRODROID_WEBHOOK_KEY:
         params["key"] = MACRODROID_WEBHOOK_KEY
     try:
@@ -292,6 +316,8 @@ async def handle_screen(request: web.Request) -> web.Response:
     except ParseError as e:
         log.warning("Не разобрал экран: %s | %.200s", e, text)
         return web.json_response({"ok": False, "error": str(e)}, status=422)
+    global last_screen
+    last_screen = screen
     await queue.put(screen)
     return web.json_response({"ok": True, "date": screen.date.isoformat(), "slots": len(screen.slots)})
 

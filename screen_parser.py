@@ -55,6 +55,26 @@ class Screen:
     date: date            # полная дата, восстановленная по дню недели и числу
     slots: list[Slot] = field(default_factory=list)
     stores_selected: int | None = None
+    # Полоска дней ровно как на экране: ["вт80/12", "ср9", "чт100/12", ...]
+    day_strip: list[str] = field(default_factory=list)
+    selected_index: int = -1   # позиция выбранного дня в day_strip
+
+    def find_day(self, target: date) -> tuple[str, int] | None:
+        """Текст и позиция дня `target` в полоске дат.
+
+        Число и счётчик "0/12" склеены ("вт110/12" — это 11 + 0/12 или 1 + 10/12?),
+        поэтому цифры не разбираем: дни в полоске идут подряд, и позиция нужного дня
+        считается от выбранного.
+        """
+        if self.selected_index < 0:
+            return None
+        idx = self.selected_index + (target - self.date).days
+        if not 0 <= idx < len(self.day_strip):
+            return None
+        text = self.day_strip[idx]
+        if not text.lower().startswith(WEEKDAYS[target.weekday()]):
+            return None  # полоска не подряд — не рискуем
+        return text, idx
 
 
 class ParseError(ValueError):
@@ -169,6 +189,15 @@ def parse_screen(text: str, today: date) -> Screen:
         place = _store_name(header, len(slot_lines)) or header
         slots.extend(_parse_slot(line, place) for line in slot_lines)
 
+    # 4. Полоска дат — подряд идущие элементы-дни до блока дарксторов.
+    day_strip: list[str] = []
+    selected_index = -1
+    for it in items[:start_idx]:
+        if ANY_DAY_RE.match(it):
+            if SELECTED_DAY_RE.match(it) and selected_index < 0:
+                selected_index = len(day_strip)
+            day_strip.append(it)
+
     weekday, day = selected
     return Screen(
         weekday=weekday,
@@ -176,4 +205,6 @@ def parse_screen(text: str, today: date) -> Screen:
         date=infer_date(weekday, day, today),
         slots=slots,
         stores_selected=stores_selected,
+        day_strip=day_strip,
+        selected_index=selected_index,
     )

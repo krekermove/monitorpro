@@ -116,6 +116,23 @@ def test_webhook_key(tmp_path, monkeypatch):
     params = main.http.calls[-1][1]
     assert params["key"] == "s3cret"
     assert params["time"] == "09:00 - 11:00" and params["slot_id"] == rec.id
+    # без экрана — запасной вариант, с экраном — точный текст дня из полоски
+    monkeypatch.setattr(main, "last_screen", None)
+    asyncio.run(main.trigger_macro(rec))
+    assert main.http.calls[-1][1]["day_text"] == "ср9"
+    monkeypatch.setattr(main, "last_screen", parse_screen(SAMPLE.replace("ср9", "ср90/12")
+                                                          .replace("чт100/12", "чт10"), TODAY))
+    asyncio.run(main.trigger_macro(rec))
+    assert main.http.calls[-1][1]["day_text"] == "ср90/12"
+    assert main.http.calls[-1][1]["day_index"] == "1"
+    assert "day_x" not in main.http.calls[-1][1]
+    # с настроенными координатами — готовая точка для нажатия
+    monkeypatch.setattr(main, "DAY_X0", 70)
+    monkeypatch.setattr(main, "DAY_STEP", 130)
+    monkeypatch.setattr(main, "DAY_Y", 420)
+    asyncio.run(main.trigger_macro(rec))
+    assert main.http.calls[-1][1]["day_x"] == "200"
+    assert main.http.calls[-1][1]["day_y"] == "420"
 
 
 def test_state_persists(tmp_path):
