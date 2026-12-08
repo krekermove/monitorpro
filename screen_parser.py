@@ -59,8 +59,8 @@ class Screen:
     day_strip: list[str] = field(default_factory=list)
     selected_index: int = -1   # позиция выбранного дня в day_strip
 
-    def find_day(self, target: date) -> tuple[str, int] | None:
-        """Текст и позиция дня `target` в полоске дат.
+    def find_day(self, target: date) -> int | None:
+        """Позиция дня `target` в полоске дат (с 0) — для нажатия по координатам.
 
         Число и счётчик "0/12" склеены ("вт110/12" — это 11 + 0/12 или 1 + 10/12?),
         поэтому цифры не разбираем: дни в полоске идут подряд, и позиция нужного дня
@@ -71,10 +71,9 @@ class Screen:
         idx = self.selected_index + (target - self.date).days
         if not 0 <= idx < len(self.day_strip):
             return None
-        text = self.day_strip[idx]
-        if not text.lower().startswith(WEEKDAYS[target.weekday()]):
+        if not self.day_strip[idx].lower().startswith(WEEKDAYS[target.weekday()]):
             return None  # полоска не подряд — не рискуем
-        return text, idx
+        return idx
 
 
 class ParseError(ValueError):

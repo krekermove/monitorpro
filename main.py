@@ -68,7 +68,7 @@ MONTHS = ["января", "февраля", "марта", "апреля", "ма�
 store = SlotStore(STATE_FILE)
 queue: asyncio.Queue[Screen] = asyncio.Queue()
 router = Router()
-last_screen: Screen | None = None   # нужен, чтобы знать точный текст дней в полоске дат
+last_screen: Screen | None = None   # нужен, чтобы знать позиции дней в полоске дат
 bot: Bot
 http: aiohttp.ClientSession
 
@@ -201,17 +201,13 @@ async def trigger_macro(rec: SlotRecord) -> str | None:
         "end": rec.end,
         "time": rec.time_text or f"{rec.start} - {rec.end}",
     }
-    # Текст дня в полоске дат ровно как на последнем экране ("чт100/12" или "ср9"),
-    # чтобы макрос мог нажать на него через «Нажатие по тексту».
-    found = last_screen.find_day(d) if last_screen else None
-    if found:
-        params["day_text"], idx = found[0], found[1]
+    # Позиция дня в полоске дат по последнему экрану и точка, куда нажать, чтобы его открыть.
+    idx = last_screen.find_day(d) if last_screen else None
+    if idx is not None:
         params["day_index"] = str(idx)
         if DAY_X0 is not None and DAY_STEP is not None and DAY_Y is not None:
             params["day_x"] = str(DAY_X0 + idx * DAY_STEP)
             params["day_y"] = str(DAY_Y)
-    else:
-        params["day_text"] = f"{rec.weekday}{rec.day}"
     if MACRODROID_WEBHOOK_KEY:
         params["key"] = MACRODROID_WEBHOOK_KEY
     try:
