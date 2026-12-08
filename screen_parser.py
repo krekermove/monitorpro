@@ -16,10 +16,14 @@ WEEKDAYS = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"]
 
 # Разделитель элементов: "[]: " или "[$12]: "
 ITEM_SPLIT_RE = re.compile(r"\[\$?\d*\]:\s?")
-# Выбранный день: только день недели и число, БЕЗ "0/12" в конце, например "ср9".
+# Элементы приходят с переносами строк ("чт\n10\n0/12"), split_items превращает их
+# в "чт 10 0/12". Старый склеенный вид ("чт100/12") тоже поддерживается.
+# Выбранный день: только день недели и число, БЕЗ "0/12" в конце, например "ср 9".
 SELECTED_DAY_RE = re.compile(r"^(пн|вт|ср|чт|пт|сб|вс)\s*(\d{1,2})$", re.IGNORECASE)
 # Любой день из полоски дат (выбранный или нет)
-ANY_DAY_RE = re.compile(r"^(пн|вт|ср|чт|пт|сб|вс)\s*\d{1,2}(\d+/\d+)?$", re.IGNORECASE)
+ANY_DAY_RE = re.compile(r"^(пн|вт|ср|чт|пт|сб|вс)\s*\d{1,2}(?:\s*\d+/\d+)?$", re.IGNORECASE)
+# Пометки после названия даркстора, которые не входят в название
+STORE_BADGES_RE = re.compile(r"(?:\s*(?:[·•∙]|Любимый))+\s*$", re.IGNORECASE)
 DARKSTORES_RE = re.compile(r"^Выбрано дарксторов:\s*(\d+)", re.IGNORECASE)
 # Заголовок даркстора: название, сразу за ним "N слот/слота/слотов"
 STORE_HEADER_RE = re.compile(r"^(.*?)\s*(\d+)\s*слот(?:а|ов)?\s*$", re.IGNORECASE)
@@ -76,7 +80,8 @@ class ParseError(ValueError):
 
 def split_items(text: str) -> list[str]:
     parts = ITEM_SPLIT_RE.split(text)
-    return [p.strip() for p in parts if p and p.strip()]
+    # переносы строк и повторные пробелы внутри элемента → один пробел
+    return [re.sub(r"\s+", " ", p).strip() for p in parts if p and p.strip()]
 
 
 def infer_date(weekday: str, day: int, today: date) -> date:
@@ -126,12 +131,13 @@ def _store_name(header: str, slots_after: int) -> str | None:
     которое реально идёт следом; если не вышло — используем регулярку.
     """
     m = re.match(rf"^(.*?)\s*{slots_after}\s*слот(?:а|ов)?\s*$", header, re.IGNORECASE)
-    if m and m.group(1).strip():
-        return m.group(1).strip()
-    m = STORE_HEADER_RE.match(header)
-    if m and m.group(1).strip():
-        return m.group(1).strip()
-    return None
+    if not (m and m.group(1).strip()):
+        m = STORE_HEADER_RE.match(header)
+    if not (m and m.group(1).strip()):
+        return None
+    # "Дунайский, 27к1 SUPER Любимый ·" → "Дунайский, 27к1 SUPER"
+    name = STORE_BADGES_RE.sub("", m.group(1)).strip()
+    return name or None
 
 
 def parse_screen(text: str, today: date) -> Screen:

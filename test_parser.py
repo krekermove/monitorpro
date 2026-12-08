@@ -74,6 +74,75 @@ def test_day_strip():
     assert s.strip_start == date(2026, 12, 8)
 
 
+# Реальный экран: внутри элементов переносы строк
+REAL = """[]: Доступные
+[$2]: Ваши слоты
+[$3]: ср
+9
+
+[$4]: чт
+10
+0/12
+[$5]: пт
+11
+4/12
+[$6]: сб
+12
+0/12
+[$7]: вс
+13
+0/12
+[$8]: пн
+14
+0/12
+[$9]: вт
+15
+0/12
+[$10]: ср
+16
+0/12
+[$11]: Выбрано дарксторов: 2
+[$12]: Дунайский, 27к1 SUPER
+Любимый
+ · 2 слота
+[$13]: 08:00 - 15:00
+∙ 7 ч
+250 ₽ в час · 30 ₽ за заказ
++ бонус
++ за время на маршрутах
+[$14]: Записаться
+[$15]: 09:00 - 15:00
+∙ 6 ч
+250 ₽ в час · 30 ₽ за заказ
++ бонус
++ за время на маршрутах
+[$16]: Записаться
+[$17]: Не нашли подходящие слоты?
+Попробуйте изменить список дарксторов
+"""
+
+
+def test_real_screen_with_newlines():
+    s = parse_screen(REAL, date(2026, 12, 9))
+    assert s.date == date(2026, 12, 9)
+    assert len(s.day_strip) == 8 and s.selected_index == 0
+    assert [x.place for x in s.slots] == ["Дунайский, 27к1 SUPER"] * 2
+    a, b = s.slots
+    assert (a.start, a.end, a.duration, a.rate_hour, a.rate_order) == ("08:00", "15:00", "7", "250", "30")
+    assert a.time_text == "08:00 - 15:00"
+    assert (b.start, b.end, b.duration) == ("09:00", "15:00", "6")
+
+
+def test_real_screen_other_day_selected():
+    """Выбран 13-е — позиция в полоске 4."""
+    text = (REAL.replace("[$3]: ср\n9\n", "[$3]: ср\n9\n0/12")
+                .replace("[$7]: вс\n13\n0/12", "[$7]: вс\n13\n"))
+    s = parse_screen(text, date(2026, 12, 9))
+    assert s.date == date(2026, 12, 13)
+    assert s.selected_index == 4
+    assert s.strip_start == date(2026, 12, 9)
+
+
 def test_incomplete_screen_raises():
     with pytest.raises(ParseError):
         parse_screen("[]: Доступные[$3]: ср9", TODAY)
