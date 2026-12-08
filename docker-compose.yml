@@ -8,9 +8,9 @@ services:
       # внутри контейнера всегда слушаем все интерфейсы и храним данные в volume
       HOST: 0.0.0.0
       STATE_FILE: /app/data/state.json
-    ports:
-      # слева — порт на хосте, справа — PORT из .env (по умолчанию 8080)
-      - "8080:8080"
+    # Сеть сервера напрямую: так контейнер ходит к api.telegram.org так же, как сам сервер.
+    # Секция ports в этом режиме не нужна — бэкенд сразу слушает PORT из .env на сервере.
+    network_mode: host
     volumes:
       - ./data:/app/data
     logging:
