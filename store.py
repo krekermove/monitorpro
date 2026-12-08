@@ -35,6 +35,10 @@ class SlotRecord:
     rate_hour: str | None
     rate_order: str | None
     time_text: str = ""
+    # Позиция дня слота в полоске дат — ровно та, что была на экране, где виден слот
+    # (на таком экране день слота и есть выбранный день), и дата первого дня полоски.
+    day_index: int = -1
+    strip_start: str = ""
     status: str = ACTIVE
     message_id: int | None = None
     first_seen: float = 0.0
@@ -74,7 +78,9 @@ class SlotStore:
                 continue  # дубль на одном экране
             seen_keys.add(slot.key)
             if slot.key in known:
-                self.by_id[known[slot.key]].last_seen = now
+                rec = self.by_id[known[slot.key]]
+                rec.last_seen = now
+                self._remember_day(rec, screen)
                 continue
             rec = self._new_record(screen, slot, now)
             known[slot.key] = rec.id
@@ -120,9 +126,15 @@ class SlotStore:
         self.by_date.clear()
         self.by_id.clear()
 
+    @staticmethod
+    def _remember_day(rec: SlotRecord, screen: Screen) -> None:
+        if screen.selected_index >= 0 and screen.strip_start:
+            rec.day_index = screen.selected_index
+            rec.strip_start = screen.strip_start.isoformat()
+
     def _new_record(self, screen: Screen, slot: Slot, now: float) -> SlotRecord:
         self._counter += 1
-        return SlotRecord(
+        rec = SlotRecord(
             id=_b36(self._counter),
             date=screen.date.isoformat(),
             weekday=screen.weekday,
@@ -137,6 +149,8 @@ class SlotStore:
             first_seen=now,
             last_seen=now,
         )
+        self._remember_day(rec, screen)
+        return rec
 
     # ---------- сохранение ----------
 

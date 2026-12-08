@@ -119,17 +119,12 @@ def test_webhook_key(tmp_path, monkeypatch):
     assert "day_text" not in params
     for name in ("DAY_X0", "DAY_STEP", "DAY_Y"):
         monkeypatch.setattr(main, name, None)
-    # без экрана (сервер перезапускали) — полоска считается с сегодняшнего дня
-    monkeypatch.setattr(main, "last_screen", None)
-    asyncio.run(main.trigger_macro(rec))
-    assert main.http.calls[-1][1]["day_index"] == "1"
-    # с экраном, где выбран другой день, — та же позиция
-    monkeypatch.setattr(main, "last_screen", parse_screen(SAMPLE.replace("ср9", "ср90/12")
-                                                          .replace("чт100/12", "чт10"), TODAY))
+    # позиция дня — та, что была на экране со слотом ("ср9" — второй в полоске)
+    assert rec.day_index == 1 and rec.strip_start == "2026-12-08"
     asyncio.run(main.trigger_macro(rec))
     assert main.http.calls[-1][1]["day_index"] == "1"
     assert "day_x" not in main.http.calls[-1][1]
-    # вчерашний экран — полоска уже сдвинулась на сегодня
+    # наступил следующий день — полоска сдвинулась на день
     monkeypatch.setattr(main, "today", lambda: date(2026, 12, 9))
     asyncio.run(main.trigger_macro(rec))
     assert main.http.calls[-1][1]["day_index"] == "0"
@@ -141,6 +136,16 @@ def test_webhook_key(tmp_path, monkeypatch):
     asyncio.run(main.trigger_macro(rec))
     assert main.http.calls[-1][1]["day_x"] == "200"
     assert main.http.calls[-1][1]["day_y"] == "420"
+
+
+def test_day_index_from_screen_not_from_date(tmp_path):
+    """Полоска начинается не с сегодня — позиция всё равно берётся с экрана."""
+    setup(tmp_path)
+    text = ("[]: пт110/12[$2]: сб120/12[$3]: вс13[$4]: пн140/12[$5]: Выбрано дарксторов: 1"
+            "[$6]: Склад1 слот[$7]: 10:00 - 12:00 ∙ 2 ч")
+    asyncio.run(main.process_screen(parse_screen(text, TODAY)))
+    rec = main.store.active()[0]
+    assert rec.date == "2026-12-13" and rec.day_index == 2
 
 
 def test_state_persists(tmp_path):

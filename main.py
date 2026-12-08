@@ -68,7 +68,6 @@ MONTHS = ["января", "февраля", "марта", "апреля", "ма�
 store = SlotStore(STATE_FILE)
 queue: asyncio.Queue[Screen] = asyncio.Queue()
 router = Router()
-last_screen: Screen | None = None   # нужен, чтобы знать позиции дней в полоске дат
 bot: Bot
 http: aiohttp.ClientSession
 
@@ -188,17 +187,20 @@ async def handle_gone(rec: SlotRecord) -> None:
 
 # ---------------------------------------------------------------- кнопка «Записаться»
 
-def strip_start() -> date:
-    """Дата первого дня в полоске дат.
+def day_index_for(rec: SlotRecord) -> int | None:
+    """Позиция дня слота в полоске дат — та, что была на экране, где макрос видел слот.
 
-    Берётся с последнего экрана, а если его нет (сервер перезапускали) или он вчерашний —
-    считается, что полоска начинается с сегодняшнего дня, как в приложении.
+    Если с тех пор наступил новый день, полоска в приложении сдвигается на день влево,
+    поэтому позиция уменьшается на число прошедших дней.
     """
-    t = today()
-    start = last_screen.strip_start if last_screen else None
-    if start is None or start < t:
-        return t
-    return start
+    if rec.day_index < 0:
+        return None
+    idx = rec.day_index
+    if rec.strip_start:
+        shift = (today() - date.fromisoformat(rec.strip_start)).days
+        if shift > 0:
+            idx -= shift
+    return idx if idx >= 0 else None
 
 
 async def trigger_macro(rec: SlotRecord) -> str | None:
@@ -215,15 +217,14 @@ async def trigger_macro(rec: SlotRecord) -> str | None:
         "time": rec.time_text or f"{rec.start} - {rec.end}",
     }
     # Позиция дня в полоске дат и точка, куда нажать, чтобы его открыть.
-    start = strip_start()
-    idx = (d - start).days
-    if idx >= 0:
+    idx = day_index_for(rec)
+    if idx is not None:
         params["day_index"] = str(idx)
         if DAY_X0 is not None and DAY_STEP is not None and DAY_Y is not None:
             params["day_x"] = str(DAY_X0 + idx * DAY_STEP)
             params["day_y"] = str(DAY_Y)
     else:
-        log.warning("День %s раньше начала полоски дат %s — координаты не отправлены", d, start)
+        log.warning("Позиция дня %s в полоске неизвестна — координаты не отправлены", d)
     log.info("Вебхук для слота %s: %s", rec.id, params)
     if MACRODROID_WEBHOOK_KEY:
         params["key"] = MACRODROID_WEBHOOK_KEY
@@ -329,8 +330,9 @@ async def handle_screen(request: web.Request) -> web.Response:
     except ParseError as e:
         log.warning("Не разобрал экран: %s | %.200s", e, text)
         return web.json_response({"ok": False, "error": str(e)}, status=422)
-    global last_screen
-    last_screen = screen
+    log.info("Экран: выбран %s %s (%s), позиция в полоске %s, полоска %s, слотов %d",
+             screen.weekday, screen.day, screen.date, screen.selected_index,
+             screen.day_strip, len(screen.slots))
     await queue.put(screen)
     return web.json_response({"ok": True, "date": screen.date.isoformat(), "slots": len(screen.slots)})
 
