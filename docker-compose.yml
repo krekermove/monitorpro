@@ -1,0 +1,20 @@
+services:
+  slot-bot:
+    build: .
+    container_name: slot-bot
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # внутри контейнера всегда слушаем все интерфейсы и храним данные в volume
+      HOST: 0.0.0.0
+      STATE_FILE: /app/data/state.json
+    ports:
+      # слева — порт на хосте, справа — PORT из .env (по умолчанию 8080)
+      - "8080:8080"
+    volumes:
+      - ./data:/app/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

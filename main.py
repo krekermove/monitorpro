@@ -35,12 +35,14 @@ load_dotenv()
 BOT_TOKEN = os.environ["BOT_TOKEN"]
 CHAT_ID = int(os.environ["CHAT_ID"])
 API_TOKEN = os.environ["API_TOKEN"]                     # секрет для запросов от макроса
-MACRODROID_WEBHOOK_URL = os.environ["MACRODROID_WEBHOOK_URL"]
+# Необязательно: без него бот присылает слоты, но кнопка «Записаться» ничего не отправляет
+MACRODROID_WEBHOOK_URL = os.getenv("MACRODROID_WEBHOOK_URL", "").strip()
 HOST = os.getenv("HOST", "0.0.0.0")
 PORT = int(os.getenv("PORT", "8080"))
 TZ = ZoneInfo(os.getenv("TZ_NAME", "Europe/Moscow"))
 GONE_ACTION = os.getenv("GONE_ACTION", "edit")          # edit — зачеркнуть, delete — удалить
 STATE_FILE = os.getenv("STATE_FILE", "state.json")
+DEBUG_SCREEN_FILE = os.path.join(os.path.dirname(os.path.abspath(STATE_FILE)), "last_screen.txt")
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("monitor")
@@ -206,6 +208,10 @@ async def on_book(cb: CallbackQuery) -> None:
     if rec.status == BOOKED:
         await cb.answer("Вы уже записаны на этот слот")
         return
+    if not MACRODROID_WEBHOOK_URL:
+        await cb.answer("Запись пока не настроена: не задан MACRODROID_WEBHOOK_URL в .env",
+                        show_alert=True)
+        return
 
     err = await trigger_macro(rec)
     if err:
@@ -274,7 +280,8 @@ async def handle_screen(request: web.Request) -> web.Response:
     check_token(request)
     params = await read_params(request)
     text = params.get("text") or params.get("screen") or ""
-    with open("last_screen.txt", "w", encoding="utf-8") as f:  # для отладки разбора
+    # для отладки разбора — рядом с state.json
+    with open(DEBUG_SCREEN_FILE, "w", encoding="utf-8") as f:
         f.write(text)
     try:
         screen = parse_screen(text, today())
@@ -329,6 +336,9 @@ async def main() -> None:
     await runner.setup()
     await web.TCPSite(runner, HOST, PORT).start()
     log.info("HTTP-сервер слушает %s:%s", HOST, PORT)
+    if not MACRODROID_WEBHOOK_URL:
+        log.warning("MACRODROID_WEBHOOK_URL не задан — слоты будут приходить, "
+                    "но кнопка «Записаться» работать не будет")
 
     worker_task = asyncio.create_task(worker())
     dp = Dispatcher()
