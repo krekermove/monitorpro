@@ -70,12 +70,8 @@ def test_month_rollover():
 def test_day_strip():
     s = parse_screen(SAMPLE, TODAY)
     assert s.day_strip[:3] == ["вт80/12", "ср9", "чт100/12"]
-    assert s.find_day(date(2026, 12, 8)) == 0
-    assert s.find_day(date(2026, 12, 9)) == 1
-    # "пт110/12" — это 11-е, хотя цифры склеены
-    assert s.find_day(date(2026, 12, 11)) == 3
-    assert s.find_day(date(2026, 12, 15)) == 7
-    assert s.find_day(date(2026, 12, 20)) is None
+    assert s.selected_index == 1
+    assert s.strip_start == date(2026, 12, 8)
 
 
 def test_incomplete_screen_raises():

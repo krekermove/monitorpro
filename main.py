@@ -188,6 +188,19 @@ async def handle_gone(rec: SlotRecord) -> None:
 
 # ---------------------------------------------------------------- кнопка «Записаться»
 
+def strip_start() -> date:
+    """Дата первого дня в полоске дат.
+
+    Берётся с последнего экрана, а если его нет (сервер перезапускали) или он вчерашний —
+    считается, что полоска начинается с сегодняшнего дня, как в приложении.
+    """
+    t = today()
+    start = last_screen.strip_start if last_screen else None
+    if start is None or start < t:
+        return t
+    return start
+
+
 async def trigger_macro(rec: SlotRecord) -> str | None:
     """Вызывает вебхук MacroDroid. Возвращает текст ошибки или None при успехе."""
     d = date.fromisoformat(rec.date)
@@ -201,13 +214,17 @@ async def trigger_macro(rec: SlotRecord) -> str | None:
         "end": rec.end,
         "time": rec.time_text or f"{rec.start} - {rec.end}",
     }
-    # Позиция дня в полоске дат по последнему экрану и точка, куда нажать, чтобы его открыть.
-    idx = last_screen.find_day(d) if last_screen else None
-    if idx is not None:
+    # Позиция дня в полоске дат и точка, куда нажать, чтобы его открыть.
+    start = strip_start()
+    idx = (d - start).days
+    if idx >= 0:
         params["day_index"] = str(idx)
         if DAY_X0 is not None and DAY_STEP is not None and DAY_Y is not None:
             params["day_x"] = str(DAY_X0 + idx * DAY_STEP)
             params["day_y"] = str(DAY_Y)
+    else:
+        log.warning("День %s раньше начала полоски дат %s — координаты не отправлены", d, start)
+    log.info("Вебхук для слота %s: %s", rec.id, params)
     if MACRODROID_WEBHOOK_KEY:
         params["key"] = MACRODROID_WEBHOOK_KEY
     try:
@@ -365,6 +382,11 @@ async def main() -> None:
     if not MACRODROID_WEBHOOK_URL:
         log.warning("MACRODROID_WEBHOOK_URL не задан — слоты будут приходить, "
                     "но кнопка «Записаться» работать не будет")
+    if None in (DAY_X0, DAY_STEP, DAY_Y):
+        log.warning("Не заданы DAY_X0/DAY_STEP/DAY_Y (сейчас %s/%s/%s) — "
+                    "day_x и day_y в вебхук не попадут", DAY_X0, DAY_STEP, DAY_Y)
+    else:
+        log.info("Координаты полоски дат: X0=%s, шаг=%s, Y=%s", DAY_X0, DAY_STEP, DAY_Y)
 
     worker_task = asyncio.create_task(worker())
     dp = Dispatcher()

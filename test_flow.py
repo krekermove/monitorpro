@@ -117,15 +117,23 @@ def test_webhook_key(tmp_path, monkeypatch):
     assert params["key"] == "s3cret"
     assert params["time"] == "09:00 - 11:00" and params["slot_id"] == rec.id
     assert "day_text" not in params
-    # без экрана позиция дня неизвестна
+    for name in ("DAY_X0", "DAY_STEP", "DAY_Y"):
+        monkeypatch.setattr(main, name, None)
+    # без экрана (сервер перезапускали) — полоска считается с сегодняшнего дня
     monkeypatch.setattr(main, "last_screen", None)
     asyncio.run(main.trigger_macro(rec))
-    assert "day_index" not in main.http.calls[-1][1]
+    assert main.http.calls[-1][1]["day_index"] == "1"
+    # с экраном, где выбран другой день, — та же позиция
     monkeypatch.setattr(main, "last_screen", parse_screen(SAMPLE.replace("ср9", "ср90/12")
                                                           .replace("чт100/12", "чт10"), TODAY))
     asyncio.run(main.trigger_macro(rec))
     assert main.http.calls[-1][1]["day_index"] == "1"
     assert "day_x" not in main.http.calls[-1][1]
+    # вчерашний экран — полоска уже сдвинулась на сегодня
+    monkeypatch.setattr(main, "today", lambda: date(2026, 12, 9))
+    asyncio.run(main.trigger_macro(rec))
+    assert main.http.calls[-1][1]["day_index"] == "0"
+    monkeypatch.setattr(main, "today", lambda: TODAY)
     # с настроенными координатами — готовая точка для нажатия
     monkeypatch.setattr(main, "DAY_X0", 70)
     monkeypatch.setattr(main, "DAY_STEP", 130)

@@ -59,21 +59,15 @@ class Screen:
     day_strip: list[str] = field(default_factory=list)
     selected_index: int = -1   # позиция выбранного дня в day_strip
 
-    def find_day(self, target: date) -> int | None:
-        """Позиция дня `target` в полоске дат (с 0) — для нажатия по координатам.
+    @property
+    def strip_start(self) -> date | None:
+        """Дата первого дня в полоске: дни идут подряд, поэтому считаем от выбранного.
 
-        Число и счётчик "0/12" склеены ("вт110/12" — это 11 + 0/12 или 1 + 10/12?),
-        поэтому цифры не разбираем: дни в полоске идут подряд, и позиция нужного дня
-        считается от выбранного.
+        Цифры из склеенных элементов ("вт110/12" — 11 + 0/12 или 1 + 10/12?) не разбираем.
         """
         if self.selected_index < 0:
             return None
-        idx = self.selected_index + (target - self.date).days
-        if not 0 <= idx < len(self.day_strip):
-            return None
-        if not self.day_strip[idx].lower().startswith(WEEKDAYS[target.weekday()]):
-            return None  # полоска не подряд — не рискуем
-        return idx
+        return self.date - timedelta(days=self.selected_index)
 
 
 class ParseError(ValueError):
